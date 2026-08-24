@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>DistributedKV</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style>
+  :root { --bg:#0b0f14; --card:#131a22; --leader:#3ddc97; --follower:#8ea0ad; --candidate:#ffb84d; --text:#e8eef3; --muted:#8ea0ad; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: 'Segoe UI', system-ui, sans-serif; background: var(--bg); color: var(--text); display:flex; justify-content:center; padding: 30px 16px; }
+  .wrap { width:100%; max-width: 780px; }
+  h1 { font-size: 1.6rem; margin-bottom:4px; }
+  p.sub { color: var(--muted); margin-top:0; }
+  .row { display:flex; gap: 16px; flex-wrap: wrap; }
+  .card { background: var(--card); border-radius: 14px; padding: 18px; flex:1; min-width: 260px; }
+  input, button { padding: 10px; border-radius: 8px; border: 1px solid #24303a; }
+  input { background: #0e141a; color: var(--text); width:100%; margin-bottom: 8px; }
+  button { background: var(--leader); color: #06110c; font-weight:600; cursor:pointer; border:none; width:100%; margin-top:4px; }
+  .nodes { display:flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .node { flex:1; min-width: 100px; padding: 10px; border-radius: 10px; text-align:center; background: #0e141a; border: 2px solid var(--follower); }
+  .node.leader { border-color: var(--leader); }
+  .node.candidate { border-color: var(--candidate); }
+  .node.partitioned { opacity: 0.35; }
+  .footer { text-align:center; color: var(--muted); font-size: .8rem; margin-top: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🗳️ DistributedKV</h1>
+  <p class="sub">Raft-consensus key-value store — 5-node simulated cluster.</p>
+
+  <div class="card">
+    <h3>Cluster Status</h3>
+    <div class="nodes" id="nodes"></div>
+    <button onclick="refreshStatus()" style="margin-top:14px;">Refresh Status</button>
+  </div>
+
+  <div class="row" style="margin-top:16px;">
+    <div class="card">
+      <h3>Write / Read</h3>
+      <input id="key" placeholder="Key" />
+      <input id="value" placeholder="Value" />
+      <button onclick="setKey()">Set</button>
+      <button onclick="getKey()">Get</button>
+      <div id="kvResult" style="margin-top:10px; color:var(--muted); font-size:.85rem;"></div>
+    </div>
+    <div class="card">
+      <h3>Fault Tolerance Demo</h3>
+      <input id="partitionNode" type="number" placeholder="Node ID to isolate (0-4)" />
+      <button onclick="partitionNode()">Partition Node</button>
+      <button onclick="healNode()">Heal Node</button>
+      <div style="color:var(--muted); font-size:.8rem; margin-top:8px;">Try partitioning a node, then Set a key — writes still succeed as long as a majority is connected.</div>
+    </div>
+  </div>
+  <div class="footer">API: <code>http://localhost:8012</code></div>
+</div>
+
+<script>
+const API_BASE = "http://localhost:8012";
+
+async function refreshStatus() {
+  const res = await fetch(`${API_BASE}/cluster/status`);
+  const data = await res.json();
+  const container = document.getElementById("nodes");
+  container.innerHTML = data.nodes.map(n => `
+    <div class="node ${n.state}">
+      <div><b>Node ${n.node_id}</b></div>
+      <div>${n.state}</div>
+      <div style="font-size:.75rem;color:var(--muted)">term ${n.term} · log ${n.log_length}</div>
+    </div>`).join("");
+}
+
+async function setKey() {
+  const key = document.getElementById("key").value;
+  const value = document.getElementById("value").value;
+  const res = await fetch(`${API_BASE}/kv`, {
+    method: "PUT", headers: {"Content-Type":"application/json"},
+    body: JSON.stringify({ key, value }),
+  });
+  const data = await res.json();
+  document.getElementById("kvResult").textContent = res.ok
+    ? `Committed: ${key} = ${value}` : `Failed: ${data.detail}`;
+  refreshStatus();
+}
+
+async function getKey() {
+  const key = document.getElementById("key").value;
+  const res = await fetch(`${API_BASE}/kv/${key}`);
+  const data = await res.json();
+  document.getElementById("kvResult").textContent = res.ok
+    ? `${key} = ${data.value}` : `Not found`;
+}
+
+async function partitionNode() {
+  const id = document.getElementById("partitionNode").value;
+  await fetch(`${API_BASE}/cluster/partition?node_id=${id}`, { method: "POST" });
+  refreshStatus();
+}
+
+async function healNode() {
+  const id = document.getElementById("partitionNode").value;
+  await fetch(`${API_BASE}/cluster/heal?node_id=${id}`, { method: "POST" });
+  refreshStatus();
+}
+
+refreshStatus();
+setInterval(refreshStatus, 3000);
+</script>
+</body>
+</html>
